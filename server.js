@@ -3,6 +3,7 @@ const { Server } = require('socket.io');
 const DATA = require('./data');
 
 const app = express();
+app.use(express.static(path.join(__dirname)));
 app.use(express.static(path.join(__dirname, 'public')));
 const server = http.createServer(app);
 const io = new Server(server);
@@ -47,25 +48,23 @@ function score(room, p) {
   let xi = [];
   if (ipl) xi = [...sq].sort((a, b) => b.rating - a.rating).slice(0, 11);
   else for (const g in req) xi.push(...(by[g] || []).sort((a, b) => b.rating - a.rating).slice(0, req[g]));
-  const strength = Math.round(xi.reduce((s, x) => s + x.rating, 0) / 11 / 100 * 500);       // 500: XI avg rating (empty slots count as 0)
+  const strength = Math.round(xi.reduce((s, x) => s + x.rating, 0) / 11 / 100 * 500);
   const groups = Object.keys(req);
-  const balance = Math.round(groups.reduce((s, g) => s + Math.min((by[g] || []).length / req[g], 1), 0) / groups.length * 250); // 250: role/position coverage
-  const depth = Math.round(Math.min(sq.length / S.minSquad, 1) * 150);                        // 150: squad completeness
-  const efficiency = Math.round(Math.max(0, p.budget) / S.purse * 100);                       // 100: unspent purse
+  const balance = Math.round(groups.reduce((s, g) => s + Math.min((by[g] || []).length / req[g], 1), 0) / groups.length * 250);
+  const depth = Math.round(Math.min(sq.length / S.minSquad, 1) * 150);
+  const efficiency = Math.round(Math.max(0, p.budget) / S.purse * 100);
   const weaknesses = groups.filter(g => (by[g] || []).length < req[g]).map(g => `Short on ${g} (${(by[g] || []).length}/${req[g]})`);
   const best = [...sq].sort((a, b) => b.rating - a.rating)[0], exp = [...sq].sort((a, b) => b.price - a.price)[0];
   return { total: strength + balance + depth + efficiency, strength, balance, depth, efficiency,
     best: best && best.name, mostExpensive: exp && `${exp.name} (${exp.price})`, weaknesses };
 }
 
-// ---- auction engine ----
 function schedule(room) {
   clearTimeout(room.timer);
   room.timer = setTimeout(() => resolve(room), Math.max(0, room.current.endsAt - Date.now()) + 20);
 }
 function canTake(room, p, player) {
-  return p.squad.length < room.settings.maxSquad &&
-    (!player.overseas || p.squad.filter(x => x.overseas).length < room.settings.maxOverseas);
+  return p.squad.length < room.settings.maxSquad && (!player.overseas || p.squad.filter(x => x.overseas).length < room.settings.maxOverseas);
 }
 function nextLot(room) {
   room.idx++;
@@ -77,7 +76,7 @@ function nextLot(room) {
 }
 function resolve(room) {
   const c = room.current;
-  if (!c || room.phase !== 'bidding') return;          // guarantees a lot resolves exactly once
+  if (!c || room.phase !== 'bidding') return;
   room.phase = 'result'; clearTimeout(room.timer);
   const w = c.bidder && room.players.get(c.bidder);
   if (w) {
@@ -93,7 +92,6 @@ function finish(room) {
   push(room);
 }
 
-// ---- sockets ----
 io.on('connection', socket => {
   const get = () => { const r = rooms.get(socket.data.code); return r && { r, p: r.players.get(socket.data.pid) }; };
   const guard = fn => (arg = {}, ack = () => {}) => {
@@ -114,7 +112,7 @@ io.on('connection', socket => {
   }));
   socket.on('join', guard((a, ack) => {
     const room = rooms.get(clean(a.code, 5).toUpperCase()); if (!room) return ack({ error: 'Room not found' });
-    let p = [...room.players.values()].find(x => a.token && x.token === a.token);          // reconnect
+    let p = [...room.players.values()].find(x => a.token && x.token === a.token);
     if (!p) {
       if (room.state !== 'lobby') return ack({ error: 'Auction already started' });
       if (room.players.size >= 10) return ack({ error: 'Room full (10 max)' });
@@ -143,7 +141,7 @@ io.on('connection', socket => {
     if (amt > p.budget) return ack({ error: 'Not enough purse' });
     if (!canTake(r, p, c.player)) return ack({ error: 'Squad limit reached for this player' });
     c.bid = amt; c.bidder = p.id;
-    if (c.endsAt - Date.now() < 5000) c.endsAt = Date.now() + 5000;                         // anti-snipe
+    if (c.endsAt - Date.now() < 5000) c.endsAt = Date.now() + 5000;
     schedule(r); push(r); ack({ ok: true });
   }));
   socket.on('disconnect', () => {

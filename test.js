@@ -14,7 +14,6 @@ const ask=(s,e,d)=>new Promise(r=>s.emit(e,d,r)); const wait=ms=>new Promise(r=>
  console.log('B bid',await ask(b,'bid',{amount:base+0.25}));
  await wait(5600); console.log('last:',sa.last.type,sa.last.to,sa.last.price,'| B budget',sb.players.find(p=>p.name==='B').budget);
  console.log('late bid (expect error)',await ask(a,'bid',{amount:50}));
- // run remaining lots to completion with no bids
  for(let i=0;i<40&&sa.state!=='done';i++) await wait(1000);
  console.log('final state',sa.state, sa.results&&Object.values(sa.results).map(r=>r.total)); process.exit(0);
 })();
